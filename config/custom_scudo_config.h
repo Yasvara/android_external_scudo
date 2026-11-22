@@ -140,11 +140,9 @@ struct HostConfig {
 };
 
 struct AndroidNormalConfig {
-#if defined(__aarch64__)
-  static const bool MaySupportMemoryTagging = true;
-#else
+  // Tagging compiled out: our only target (sm8735) does not expose MTE, so the tag paths
+  // are dead branches on every allocation.
   static const bool MaySupportMemoryTagging = false;
-#endif
   // Compile out all of the quarantine code since it's not actually used.
   static const bool QuarantineDisabled = true;
   // Disable all type/size/alignment checks.
