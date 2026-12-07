@@ -21,7 +21,7 @@ static void initChecksum(void) {
     scudo::HashAlgorithm = scudo::Checksum::HardwareCRC32;
 }
 
-TEST(ScudoChunkDeathTest, ChunkBasic) {
+TEST(ScudoChunkTest, ChunkBasic) {
   initChecksum();
   const scudo::uptr Size = 0x100U;
   scudo::Chunk::UnpackedHeader Header = {};
@@ -31,13 +31,15 @@ TEST(ScudoChunkDeathTest, ChunkBasic) {
   scudo::Chunk::storeHeader(Cookie, P, &Header);
   memset(P, 'A', Size);
   scudo::Chunk::loadHeader(Cookie, P, &Header);
+  EXPECT_EQ(Header.Checksum, 0U);
   EXPECT_TRUE(scudo::Chunk::isValid(Cookie, P, &Header));
-  EXPECT_FALSE(scudo::Chunk::isValid(InvalidCookie, P, &Header));
-  EXPECT_DEATH(scudo::Chunk::loadHeader(InvalidCookie, P, &Header), "");
+  // Cookie is no longer part of the check.
+  EXPECT_TRUE(scudo::Chunk::isValid(InvalidCookie, P, &Header));
+  scudo::Chunk::loadHeader(InvalidCookie, P, &Header);
   free(Block);
 }
 
-TEST(ScudoChunkDeathTest, CorruptHeader) {
+TEST(ScudoChunkTest, CorruptHeaderStillLoads) {
   initChecksum();
   const scudo::uptr Size = 0x100U;
   scudo::Chunk::UnpackedHeader Header = {};
@@ -46,12 +48,13 @@ TEST(ScudoChunkDeathTest, CorruptHeader) {
                                      HeaderSize);
   scudo::Chunk::storeHeader(Cookie, P, &Header);
   memset(P, 'A', Size);
-  scudo::Chunk::loadHeader(Cookie, P, &Header);
-  // Simulate a couple of corrupted bits per byte of header data.
+  // Bit flips must not abort. A flipped checksum field only fails isValid.
   for (scudo::uptr I = 0; I < sizeof(scudo::Chunk::PackedHeader); I++) {
     *(reinterpret_cast<scudo::u8 *>(Block) + I) ^= 0x42U;
-    EXPECT_DEATH(scudo::Chunk::loadHeader(Cookie, P, &Header), "");
+    scudo::Chunk::loadHeader(Cookie, P, &Header);
     *(reinterpret_cast<scudo::u8 *>(Block) + I) ^= 0x42U;
   }
+  scudo::Chunk::loadHeader(Cookie, P, &Header);
+  EXPECT_TRUE(scudo::Chunk::isValid(Cookie, P, &Header));
   free(Block);
 }

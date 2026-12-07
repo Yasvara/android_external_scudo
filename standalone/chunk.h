@@ -119,11 +119,12 @@ inline const AtomicPackedHeader *getConstAtomicHeader(const void *Ptr) {
       reinterpret_cast<uptr>(Ptr) - getHeaderSize());
 }
 
-// We do not need a cryptographically strong hash for the checksum, but a CRC
-// type function that can alert us in the event a header is invalid or
-// corrupted. Ideally slightly better than a simple xor of all fields.
-static inline u16 computeHeaderChecksum(u32 Cookie, const void *Ptr,
-                                        UnpackedHeader *Header) {
+// Header checksums were a CRC32 of the 8-byte chunk header on every malloc and
+// free. The cookie lives in the same process, so this does not stop an attacker
+// who can read memory. Yasvara leaves the header layout unchanged and stores 0
+// so malloc/free skip the CRC. isValid only checks that stored 0, with no CRC.
+static inline __attribute__((unused)) u16
+computeHeaderChecksum(u32 Cookie, const void *Ptr, UnpackedHeader *Header) {
   UnpackedHeader ZeroChecksumHeader = *Header;
   ZeroChecksumHeader.Checksum = 0;
   uptr HeaderHolder[sizeof(UnpackedHeader) / sizeof(uptr)];
@@ -134,27 +135,25 @@ static inline u16 computeHeaderChecksum(u32 Cookie, const void *Ptr,
 
 inline void storeHeader(u32 Cookie, void *Ptr,
                         UnpackedHeader *NewUnpackedHeader) {
-  NewUnpackedHeader->Checksum =
-      computeHeaderChecksum(Cookie, Ptr, NewUnpackedHeader);
+  (void)Cookie;
+  NewUnpackedHeader->Checksum = 0;
   PackedHeader NewPackedHeader = bit_cast<PackedHeader>(*NewUnpackedHeader);
   atomic_store_relaxed(getAtomicHeader(Ptr), NewPackedHeader);
 }
 
 inline void loadHeader(u32 Cookie, const void *Ptr,
                        UnpackedHeader *NewUnpackedHeader) {
+  (void)Cookie;
   PackedHeader NewPackedHeader = atomic_load_relaxed(getConstAtomicHeader(Ptr));
   *NewUnpackedHeader = bit_cast<UnpackedHeader>(NewPackedHeader);
-  if (UNLIKELY(NewUnpackedHeader->Checksum !=
-               computeHeaderChecksum(Cookie, Ptr, NewUnpackedHeader)))
-    reportHeaderCorruption(NewUnpackedHeader, Ptr);
 }
 
 inline bool isValid(u32 Cookie, const void *Ptr,
                     UnpackedHeader *NewUnpackedHeader) {
+  (void)Cookie;
   PackedHeader NewPackedHeader = atomic_load_relaxed(getConstAtomicHeader(Ptr));
   *NewUnpackedHeader = bit_cast<UnpackedHeader>(NewPackedHeader);
-  return NewUnpackedHeader->Checksum ==
-         computeHeaderChecksum(Cookie, Ptr, NewUnpackedHeader);
+  return NewUnpackedHeader->Checksum == 0;
 }
 
 } // namespace Chunk
