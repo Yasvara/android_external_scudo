@@ -96,6 +96,9 @@ struct HostConfig {
   template <class A> using TSDRegistryT = TSDRegistryExT<A>; // Exclusive TSD
 
   struct Primary {
+    // Enable condition variables
+    using ConditionVariableT = ConditionVariableLinux;
+
     using SizeClassMap = AndroidNormalSizeClassMap;
 #if SCUDO_CAN_USE_PRIMARY64
     static const uptr RegionSizeLog = 30U;
@@ -139,17 +142,22 @@ struct HostConfig {
   template <typename Config> using SecondaryT = MapAllocator<Config>;
 };
 
-struct AndroidNormalConfig {
+struct AndroidCommonConfig {
+  static const bool ExactUsableSize = false;
   // Tagging compiled out: our only target (sm8735) does not expose MTE, so the tag paths
   // are dead branches on every allocation.
   static const bool MaySupportMemoryTagging = false;
+
   // Compile out all of the quarantine code since it's not actually used.
   static const bool QuarantineDisabled = true;
+
   // Disable all type/size/alignment checks.
   static const bool AbortOnDeallocTypeMismatch = false;
   static const bool AbortOnDeallocSizeMismatch = false;
   static const bool AbortOnDeallocAlignmentMismatch = false;
+};
 
+struct AndroidNormalConfig : public AndroidCommonConfig {
   template <class A>
 #if defined(MALLOC_SCUDO_TSDS_MAX)
   using TSDRegistryT = TSDRegistrySharedT<A, 8U, 8U>;
@@ -158,6 +166,9 @@ struct AndroidNormalConfig {
 #endif
 
   struct Primary {
+    // Enable condition variables
+    using ConditionVariableT = ConditionVariableLinux;
+
     using SizeClassMap = AndroidNormalSizeClassMap;
 #if SCUDO_CAN_USE_PRIMARY64
     static const uptr RegionSizeLog = 28U;
@@ -171,7 +182,7 @@ struct AndroidNormalConfig {
     static const uptr GroupSizeLog = 18U;
     typedef uptr CompactPtrT;
 #endif
-    static const s32 MinReleaseToOsIntervalMs = 1000;
+    static const s32 MinReleaseToOsIntervalMs = -1;
     static const s32 MaxReleaseToOsIntervalMs = 1000;
     static const s32 DefaultReleaseToOsIntervalMs = 1000;
   };
@@ -187,7 +198,7 @@ struct AndroidNormalConfig {
       static const u32 QuarantineSize = 0U;
       static const u32 DefaultMaxEntriesCount = 32U;
       static const uptr DefaultMaxEntrySize = 2UL << 20;
-      static const s32 MinReleaseToOsIntervalMs = 1000;
+      static const s32 MinReleaseToOsIntervalMs = -1;
       static const s32 MaxReleaseToOsIntervalMs = 1000;
       static const s32 DefaultReleaseToOsIntervalMs = 0;
     };
@@ -201,22 +212,13 @@ struct AndroidNormalConfig {
   template <typename Config> using SecondaryT = MapAllocator<Config>;
 };
 
-struct AndroidLowMemoryConfig {
-#if defined(__aarch64__)
-  static const bool MaySupportMemoryTagging = true;
-#else
-  static const bool MaySupportMemoryTagging = false;
-#endif
-  // Compile out all of the quarantine code since it's not actually used.
-  static const bool QuarantineDisabled = true;
-  // Disable all type/size/alignment checks.
-  static const bool AbortOnDeallocTypeMismatch = false;
-  static const bool AbortOnDeallocSizeMismatch = false;
-  static const bool AbortOnDeallocAlignmentMismatch = false;
-
+struct AndroidLowMemoryConfig : public AndroidCommonConfig {
   template <class A> using TSDRegistryT = TSDRegistrySharedT<A, 1U, 1U>;
 
   struct Primary {
+    // Enable condition variables
+    using ConditionVariableT = ConditionVariableLinux;
+
     // Use the same size class map as the normal config.
     using SizeClassMap = AndroidNormalSizeClassMap;
 #if SCUDO_CAN_USE_PRIMARY64
@@ -274,5 +276,8 @@ typedef HostConfig Config;
 #endif
 
 typedef Config DefaultConfig;
+
+// Use this prefix for all C wrapper functions.
+#define SCUDO_PREFIX_NAME scudo_
 
 } // namespace scudo

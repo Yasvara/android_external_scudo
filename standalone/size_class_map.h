@@ -116,7 +116,6 @@ class TableSizeClassMap : public SizeClassMapBase<Config> {
   static const uptr M = (1UL << S) - 1;
   static const uptr ClassesSize =
       sizeof(Config::Classes) / sizeof(Config::Classes[0]);
-  static const uptr DefaultClassesSize = 32;
 
   struct SizeTable {
     constexpr SizeTable() {
@@ -150,7 +149,7 @@ class TableSizeClassMap : public SizeClassMapBase<Config> {
   struct LSBTable {
     constexpr LSBTable() {
       u8 Min = 255, Max = 0;
-      for (uptr I = 0; I != DefaultClassesSize; ++I) {
+      for (uptr I = 0; I != ClassesSize; ++I) {
         for (u8 Bit = 0; Bit != 64; ++Bit) {
           if (Config::Classes[I] & (1 << Bit)) {
             Tab[I] = Bit;
@@ -163,16 +162,16 @@ class TableSizeClassMap : public SizeClassMapBase<Config> {
         }
       }
 
-      if (Max - Min > 3)
+      if (Max - Min > 3 || ClassesSize > 32)
         return;
 
       UseCompressedFormat = true;
       CompressedMin = Min;
-      for (uptr I = 0; I != DefaultClassesSize; ++I)
+      for (uptr I = 0; I != ClassesSize; ++I)
         CompressedValue |= u64(Tab[I] - Min) << (I * 2);
     }
 
-    u8 Tab[DefaultClassesSize] = {};
+    u8 Tab[ClassesSize] = {};
 
     bool UseCompressedFormat = false;
     u8 CompressedMin = 0;
@@ -196,11 +195,8 @@ public:
 
   static u8 getSizeLSBByClassId(uptr ClassId) {
     if (LTable.UseCompressedFormat)
-      if (ClassId < DefaultClassesSize)
-        return ((LTable.CompressedValue >> ((ClassId - 1) * 2)) & 3) +
-               LTable.CompressedMin;
-      else
-        return Config::Classes[ClassId - 1];
+      return ((LTable.CompressedValue >> ((ClassId - 1) * 2)) & 3) +
+             LTable.CompressedMin;
     else
       return LTable.Tab[ClassId - 1];
   }
@@ -288,6 +284,10 @@ struct AndroidSizeClassConfig {
 };
 
 typedef TableSizeClassMap<AndroidSizeClassConfig> AndroidSizeClassMap;
+
+#if SCUDO_WORDSIZE == 64U && defined(__clang__)
+static_assert(AndroidSizeClassMap::usesCompressedLSBFormat(), "");
+#endif
 
 struct TrustySizeClassConfig {
   static const uptr NumBits = 1;

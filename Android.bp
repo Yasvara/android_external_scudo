@@ -94,7 +94,7 @@ cc_defaults {
         "-Wextra",
         "-Wunused",
         "-Wno-unused-result",
-        // "-Wconversion",
+        "-Wconversion",
 
         "-Werror=pointer-to-int-cast",
         "-Werror=int-to-pointer-cast",
@@ -134,6 +134,9 @@ cc_defaults {
     include_dirs: [
         "external/scudo/standalone/include",
     ],
+    export_include_dirs: [
+        "standalone/include",
+    ],
 
     srcs: [
         "standalone/checksum.cpp",
@@ -149,7 +152,14 @@ cc_defaults {
         "standalone/report_linux.cpp",
         "standalone/string_utils.cpp",
         "standalone/timing.cpp",
+        "standalone/wrappers_c.cpp",
     ],
+
+    extra_include_dir_deps: [
+        // #included by combined.h
+        "standalone/allocator_config.def",
+    ],
+
     arch: {
         arm: {
             cflags: ["-mcrc"],
@@ -158,11 +168,6 @@ cc_defaults {
         arm64: {
             cflags: ["-mcrc"],
             srcs: ["standalone/crc32_hw.cpp"],
-        },
-        riscv64: {
-            // This is a temporary fix, and should be reverted after
-            // yieldProcessor supports riscv.
-            cflags: ["-Wno-unused-parameter"],
         },
         x86_64: {
             cflags: ["-msse4.2"],
@@ -181,7 +186,6 @@ cc_defaults {
                 "libc_headers",
                 "bionic_libc_platform_headers",
             ],
-            srcs: ["standalone/wrappers_c_bionic.cpp"],
             cflags: [
                 "-D_BIONIC=1",
 
@@ -200,9 +204,6 @@ cc_defaults {
         },
         native_bridge: {
             cflags: ["-DSCUDO_DISABLE_TBI"],
-        },
-        host: {
-            srcs: ["standalone/wrappers_c.cpp"],
         },
     },
 }
@@ -246,6 +247,11 @@ cc_library {
 cc_library_static {
     name: "libscudo_for_testing",
     defaults: ["libscudo_defaults"],
+
+    // Coverage is disabled in libscudo_defaults to reduce the overhead in
+    // instrumented builds.  Override it here to enable coverage collection in
+    // unit tests.
+    native_coverage: true,
     cflags: [
         "-DSCUDO_DEBUG=1",
     ],
@@ -292,30 +298,11 @@ cc_test {
     defaults: ["scudo_unit_tests_default"],
     host_supported: true,
     srcs: [
-        "standalone/tests/allocator_config_test.cpp",
-        "standalone/tests/atomic_test.cpp",
-        "standalone/tests/bytemap_test.cpp",
-        "standalone/tests/checksum_test.cpp",
-        "standalone/tests/chunk_test.cpp",
-        "standalone/tests/combined_test.cpp",
-        "standalone/tests/common_test.cpp",
-        "standalone/tests/condition_variable_test.cpp",
-        "standalone/tests/flags_test.cpp",
-        "standalone/tests/list_test.cpp",
-        "standalone/tests/map_test.cpp",
-        "standalone/tests/memtag_test.cpp",
-        "standalone/tests/mutex_test.cpp",
-        "standalone/tests/primary_test.cpp",
-        "standalone/tests/quarantine_test.cpp",
-        "standalone/tests/release_test.cpp",
-        "standalone/tests/report_test.cpp",
-        "standalone/tests/secondary_test.cpp",
-        "standalone/tests/size_class_map_test.cpp",
-        "standalone/tests/stats_test.cpp",
-        "standalone/tests/strings_test.cpp",
-        "standalone/tests/timing_test.cpp",
-        "standalone/tests/tsd_test.cpp",
-        "standalone/tests/vector_test.cpp",
+        "standalone/tests/*.cpp",
+    ],
+    // The wrapper files are compiled elsewhere.
+    exclude_srcs: [
+        "standalone/tests/wrappers_*.cpp",
     ],
 }
 
@@ -325,33 +312,44 @@ cc_test {
     // These are wrapper tests, disable the host tests since they would run
     // against glibc.
     host_supported: false,
+
+    // Use our own main to prevent running on devices not running scudo.
+    gtest: false,
+
     cflags: [
         // Do not optimize the test code to avoid removing a call that is being
         // tested.
         "-O0",
         "-Wno-mismatched-new-delete",
     ],
+    static_libs: [
+        "libbase",
+        "liblog",
+        "libgtest_isolated",
+    ],
     srcs: [
+        "android/src/scudo_wrappers_gtest_main.cpp",
         "standalone/tests/wrappers_c_test.cpp",
         "standalone/tests/wrappers_cpp_test.cpp",
     ],
 }
 
 cc_fuzz {
-    name: "scudo_get_error_info_fuzzer",
+    name: "scudo_allocator_fuzzer",
+    defaults: ["scudo_config_defaults"],
     host_supported: true,
-    compile_multilib: "64",
-    static_libs: ["libscudo"],
+    static_libs: ["libscudo_for_testing"],
     include_dirs: [
         "external/scudo/standalone",
         "external/scudo/standalone/include",
     ],
-    cflags: [
-        "-Wno-unneeded-internal-declaration",
-    ],
-    srcs: ["standalone/fuzz/get_error_info_fuzzer.cpp"],
+    srcs: ["standalone/fuzz/allocator_fuzzer.cpp"],
     fuzz_config: {
-        componentid: 87896,
+        componentid: 1256030,
+        users: "multi_user",
+        fuzzed_code_usage: "shipped",
+        vector: "local_no_privileges_required",
+        service_privilege: "nsi",
     },
 }
 
