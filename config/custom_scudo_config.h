@@ -200,7 +200,7 @@ struct AndroidNormalConfig : public AndroidCommonConfig {
       static const uptr DefaultMaxEntrySize = 2UL << 20;
       static const s32 MinReleaseToOsIntervalMs = -1;
       static const s32 MaxReleaseToOsIntervalMs = 1000;
-      static const s32 DefaultReleaseToOsIntervalMs = 0;
+      static const s32 DefaultReleaseToOsIntervalMs = 1000;
     };
     template <typename Config> using CacheT = MapAllocatorCache<Config>;
 #if !defined(__LP64__)
